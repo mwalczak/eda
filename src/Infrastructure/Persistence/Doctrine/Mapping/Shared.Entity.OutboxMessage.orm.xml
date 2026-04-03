@@ -14,7 +14,6 @@
         <field name="sequence" type="integer"/>
         <field name="type" type="string" length="255"/>
         <field name="payload" type="text"/>
-        <field name="channel" type="string" length="50"/>
         <field name="status" type="string" length="20" enum-type="App\Domain\Shared\Entity\OutboxMessageStatus"/>
         <field name="retryCount" column="retry_count" type="integer"/>
         <field name="maxRetries" column="max_retries" type="integer"/>
@@ -30,7 +29,7 @@
         </indexes>
 
         <unique-constraints>
-            <unique-constraint columns="aggregate_id,sequence,channel" name="uniq_aggregate_sequence_channel"/>
+            <unique-constraint columns="aggregate_id,sequence" name="uniq_aggregate_sequence"/>
         </unique-constraints>
     </entity>
 </doctrine-mapping>

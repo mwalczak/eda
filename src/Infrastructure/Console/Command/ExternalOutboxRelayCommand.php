@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Infrastructure\Console\Command;
 
 use App\Domain\Order\Service\ExternalApiClientInterface;
-use App\Domain\Shared\Entity\OutboxMessage;
-use App\Domain\Shared\Repository\OutboxRepositoryInterface;
+use App\Domain\Shared\Entity\InboxMessage;
+use App\Domain\Shared\Repository\InboxRepositoryInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -15,15 +15,13 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 #[AsCommand(
-    name: 'app:external-outbox-relay',
-    description: 'Reads events from the External outbox and sends them to External API in per-aggregate order',
+    name: 'app:external-relay',
+    description: 'Reads events from Inbox and sends them to External API in per-aggregate order',
 )]
 class ExternalOutboxRelayCommand extends Command
 {
-    private const CHANNEL = 'external';
-
     public function __construct(
-        private OutboxRepositoryInterface $outboxRepository,
+        private InboxRepositoryInterface $inboxRepository,
         private ExternalApiClientInterface $externalApiClient,
         private EntityManagerInterface $entityManager,
     ) {
@@ -37,14 +35,14 @@ class ExternalOutboxRelayCommand extends Command
         $this->entityManager->beginTransaction();
 
         try {
-            $retryable = $this->outboxRepository->findRetryable(10, self::CHANNEL);
-            $processable = $this->outboxRepository->findProcessable(10, self::CHANNEL);
+            $retryable = $this->inboxRepository->findRetryable(10);
+            $processable = $this->inboxRepository->findProcessable(10);
 
             $messages = array_merge($retryable, $processable);
 
             if (empty($messages)) {
                 $this->entityManager->commit();
-                $io->info('No External messages to process.');
+                $io->info('No inbox messages to process.');
 
                 return Command::SUCCESS;
             }
@@ -54,10 +52,10 @@ class ExternalOutboxRelayCommand extends Command
             }
 
             $this->entityManager->commit();
-            $io->success('Processed ' . count($messages) . ' External messages.');
+            $io->success('Processed ' . count($messages) . ' inbox messages.');
         } catch (\Throwable $e) {
             $this->entityManager->rollback();
-            $io->error('Critical error in External relay: ' . $e->getMessage());
+            $io->error('Critical error in external relay: ' . $e->getMessage());
 
             return Command::FAILURE;
         }
@@ -65,7 +63,7 @@ class ExternalOutboxRelayCommand extends Command
         return Command::SUCCESS;
     }
 
-    private function processMessage(OutboxMessage $message, SymfonyStyle $io): void
+    private function processMessage(InboxMessage $message, SymfonyStyle $io): void
     {
         $io->text(sprintf(
             'External [%s] %s seq=%d (aggregate=%s)',
@@ -82,7 +80,7 @@ class ExternalOutboxRelayCommand extends Command
             $this->externalApiClient->sendOrderUpdate($payload['order_id'], $payload['status']);
 
             $message->markAsProcessed();
-            $this->outboxRepository->save($message);
+            $this->inboxRepository->save($message);
         } catch (\Throwable $e) {
             $io->error(sprintf(
                 'External failed %s (aggregate=%s, retry=%d/%d): %s',
@@ -93,7 +91,7 @@ class ExternalOutboxRelayCommand extends Command
                 $e->getMessage(),
             ));
             $message->markAsFailed($e->getMessage());
-            $this->outboxRepository->save($message);
+            $this->inboxRepository->save($message);
         }
     }
 }

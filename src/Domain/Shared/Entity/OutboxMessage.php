@@ -12,7 +12,6 @@ class OutboxMessage implements HasMessageId
     private int $sequence;
     private string $type;
     private string $payload;
-    private string $channel;
     private OutboxMessageStatus $status;
     private int $retryCount;
     private int $maxRetries;
@@ -29,7 +28,6 @@ class OutboxMessage implements HasMessageId
         string $type,
         string $payload,
         int $maxRetries = 5,
-        string $channel = 'kafka',
     ) {
         $this->id = $id;
         $this->aggregateId = $aggregateId;
@@ -37,7 +35,6 @@ class OutboxMessage implements HasMessageId
         $this->sequence = $sequence;
         $this->type = $type;
         $this->payload = $payload;
-        $this->channel = $channel;
         $this->status = OutboxMessageStatus::UNSENT;
         $this->retryCount = 0;
         $this->maxRetries = $maxRetries;
@@ -78,11 +75,6 @@ class OutboxMessage implements HasMessageId
     public function getPayload(): string
     {
         return $this->payload;
-    }
-
-    public function getChannel(): string
-    {
-        return $this->channel;
     }
 
     public function getStatus(): OutboxMessageStatus

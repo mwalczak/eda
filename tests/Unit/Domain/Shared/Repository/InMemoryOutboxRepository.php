@@ -25,14 +25,13 @@ class InMemoryOutboxRepository implements OutboxRepositoryInterface
     /**
      * @return OutboxMessage[]
      */
-    public function findProcessable(int $limit = 10, string $channel = 'kafka'): array
+    public function findProcessable(int $limit = 10): array
     {
-        $blockedAggregates = $this->findBlockedAggregateIds($channel);
+        $blockedAggregates = $this->findBlockedAggregateIds();
 
         $processable = array_filter(
             $this->messages,
             static fn (OutboxMessage $m): bool => $m->getStatus() === OutboxMessageStatus::UNSENT
-                && $m->getChannel() === $channel
                 && !in_array($m->getAggregateId(), $blockedAggregates, true),
         );
 
@@ -47,14 +46,13 @@ class InMemoryOutboxRepository implements OutboxRepositoryInterface
     /**
      * @return OutboxMessage[]
      */
-    public function findRetryable(int $limit = 10, string $channel = 'kafka'): array
+    public function findRetryable(int $limit = 10): array
     {
         $now = new \DateTimeImmutable();
 
         $retryable = array_filter(
             $this->messages,
             static fn (OutboxMessage $m): bool => $m->getStatus() === OutboxMessageStatus::FAILED
-                && $m->getChannel() === $channel
                 && $m->getRetryCount() < $m->getMaxRetries()
                 && $m->getNextRetryAt() !== null
                 && $m->getNextRetryAt() <= $now,
@@ -71,11 +69,11 @@ class InMemoryOutboxRepository implements OutboxRepositoryInterface
     /**
      * @return string[]
      */
-    private function findBlockedAggregateIds(string $channel): array
+    private function findBlockedAggregateIds(): array
     {
         $blocked = [];
         foreach ($this->messages as $message) {
-            if ($message->isBlocking() && $message->getChannel() === $channel) {
+            if ($message->isBlocking()) {
                 $blocked[] = $message->getAggregateId();
             }
         }

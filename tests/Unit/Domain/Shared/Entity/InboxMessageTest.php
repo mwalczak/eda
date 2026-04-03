@@ -5,36 +5,113 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Domain\Shared\Entity;
 
 use App\Domain\Shared\Entity\InboxMessage;
+use App\Domain\Shared\Entity\OutboxMessageStatus;
 use PHPUnit\Framework\TestCase;
 
 class InboxMessageTest extends TestCase
 {
     public function testConstructorSetsProperties(): void
     {
-        $occurredAt = new \DateTimeImmutable('2026-01-15 10:00:00');
-        $message = new InboxMessage('inbox-123', $occurredAt);
+        $message = new InboxMessage('inbox-123', 'order-A', 'Order', 1, 'OrderCreated', '{"id":"abc"}');
 
         $this->assertSame('inbox-123', $message->getId());
-        $this->assertSame($occurredAt, $message->getOccurredAt());
-        $this->assertNotSame($occurredAt, $message->getProcessedAt());
+        $this->assertSame('order-A', $message->getAggregateId());
+        $this->assertSame('Order', $message->getAggregateType());
+        $this->assertSame(1, $message->getSequence());
+        $this->assertSame('OrderCreated', $message->getType());
+        $this->assertSame('{"id":"abc"}', $message->getPayload());
+        $this->assertSame(OutboxMessageStatus::UNSENT, $message->getStatus());
+        $this->assertSame(0, $message->getRetryCount());
+        $this->assertNull($message->getProcessedAt());
+        $this->assertNull($message->getError());
+        $this->assertNull($message->getNextRetryAt());
     }
 
-    public function testProcessedAtIsSetAutomatically(): void
+    public function testMarkAsProcessedSetsStatusAndTimestamp(): void
     {
-        $before = new \DateTimeImmutable();
-        $message = new InboxMessage('inbox-456', new \DateTimeImmutable());
-        $after = new \DateTimeImmutable();
+        $message = new InboxMessage('inbox-456', 'order-A', 'Order', 1, 'OrderCreated', '{}');
 
-        $this->assertGreaterThanOrEqual($before, $message->getProcessedAt());
-        $this->assertLessThanOrEqual($after, $message->getProcessedAt());
+        $message->markAsProcessed();
+
+        $this->assertSame(OutboxMessageStatus::PROCESSED, $message->getStatus());
+        $this->assertInstanceOf(\DateTimeImmutable::class, $message->getProcessedAt());
     }
 
-    public function testTwoInboxMessagesWithDifferentIdsAreDistinct(): void
+    public function testMarkAsFailedIncrementsRetryCountAndSetsStatus(): void
     {
-        $occurredAt = new \DateTimeImmutable();
-        $message1 = new InboxMessage('inbox-aaa', $occurredAt);
-        $message2 = new InboxMessage('inbox-bbb', $occurredAt);
+        $message = new InboxMessage('inbox-fail', 'order-A', 'Order', 1, 'OrderCreated', '{}');
 
-        $this->assertNotSame($message1->getId(), $message2->getId());
+        $message->markAsFailed('Connection timeout');
+
+        $this->assertSame(OutboxMessageStatus::FAILED, $message->getStatus());
+        $this->assertSame(1, $message->getRetryCount());
+        $this->assertSame('Connection timeout', $message->getError());
+        $this->assertNotNull($message->getNextRetryAt());
+    }
+
+    public function testExhaustedRetriesSetsDeadStatus(): void
+    {
+        $message = new InboxMessage('inbox-dead', 'order-A', 'Order', 1, 'OrderCreated', '{}', maxRetries: 3);
+
+        $message->markAsFailed('fail 1');
+        $this->assertSame(OutboxMessageStatus::FAILED, $message->getStatus());
+        $this->assertTrue($message->isRetryable());
+
+        $message->markAsFailed('fail 2');
+        $this->assertSame(OutboxMessageStatus::FAILED, $message->getStatus());
+        $this->assertTrue($message->isRetryable());
+
+        $message->markAsFailed('fail 3');
+        $this->assertSame(OutboxMessageStatus::DEAD, $message->getStatus());
+        $this->assertFalse($message->isRetryable());
+        $this->assertNull($message->getNextRetryAt());
+    }
+
+    public function testExponentialBackoffOnRetry(): void
+    {
+        $message = new InboxMessage('inbox-bo', 'order-A', 'Order', 1, 'OrderCreated', '{}', maxRetries: 5);
+
+        $message->markAsFailed('fail 1');
+        $retry1 = $message->getNextRetryAt();
+
+        $message->markAsFailed('fail 2');
+        $retry2 = $message->getNextRetryAt();
+
+        $this->assertNotNull($retry1);
+        $this->assertNotNull($retry2);
+        $this->assertGreaterThan($retry1, $retry2);
+    }
+
+    public function testIsBlockingReturnsTrueForFailedAndDead(): void
+    {
+        $failed = new InboxMessage('1', 'order-A', 'Order', 1, 'OrderCreated', '{}');
+        $failed->markAsFailed('err');
+        $this->assertTrue($failed->isBlocking());
+
+        $dead = new InboxMessage('2', 'order-A', 'Order', 1, 'OrderCreated', '{}', maxRetries: 1);
+        $dead->markAsFailed('err');
+        $this->assertSame(OutboxMessageStatus::DEAD, $dead->getStatus());
+        $this->assertTrue($dead->isBlocking());
+    }
+
+    public function testIsBlockingReturnsFalseForUnsentAndProcessed(): void
+    {
+        $unsent = new InboxMessage('1', 'order-A', 'Order', 1, 'OrderCreated', '{}');
+        $this->assertFalse($unsent->isBlocking());
+
+        $processed = new InboxMessage('2', 'order-A', 'Order', 1, 'OrderCreated', '{}');
+        $processed->markAsProcessed();
+        $this->assertFalse($processed->isBlocking());
+    }
+
+    public function testMarkAsProcessedClearsError(): void
+    {
+        $message = new InboxMessage('1', 'order-A', 'Order', 1, 'OrderCreated', '{}');
+
+        $message->markAsFailed('timeout');
+        $this->assertSame('timeout', $message->getError());
+
+        $message->markAsProcessed();
+        $this->assertNull($message->getError());
     }
 }
