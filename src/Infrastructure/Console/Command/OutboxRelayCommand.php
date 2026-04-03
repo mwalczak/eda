@@ -2,6 +2,7 @@
 
 namespace App\Infrastructure\Console\Command;
 
+use App\Domain\Shared\Entity\OutboxMessage;
 use App\Domain\Shared\Repository\OutboxRepositoryInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -20,7 +21,7 @@ class OutboxRelayCommand extends Command
     public function __construct(
         private OutboxRepositoryInterface $outboxRepository,
         private MessageBusInterface $bus,
-        private EntityManagerInterface $entityManager
+        private EntityManagerInterface $entityManager,
     ) {
         parent::__construct();
     }
@@ -32,42 +33,59 @@ class OutboxRelayCommand extends Command
         $this->entityManager->beginTransaction();
 
         try {
-            $messages = $this->outboxRepository->findUnprocessed(10);
+            $retryable = $this->outboxRepository->findRetryable(10);
+            $processable = $this->outboxRepository->findProcessable(10);
+
+            $messages = array_merge($retryable, $processable);
 
             if (empty($messages)) {
                 $this->entityManager->commit();
-                $io->info('No unprocessed messages found.');
+                $io->info('No messages to process.');
+
                 return Command::SUCCESS;
             }
 
             foreach ($messages as $message) {
-                $io->text("Processing message ID: " . $message->getId());
-
-                try {
-                    // Dispatch the entity itself
-                    $this->bus->dispatch($message);
-
-                    $message->markAsProcessed();
-                    // Just persist (unit of work handles update on flush/commit)
-                    $this->outboxRepository->save($message);
-
-                } catch (\Throwable $e) {
-                    $io->error("Failed to process message {$message->getId()}: " . $e->getMessage());
-                    $message->markAsFailed($e->getMessage());
-                    $this->outboxRepository->save($message);
-                }
+                $this->processMessage($message, $io);
             }
 
-            // Commit the transaction, releasing the locks and saving changes
             $this->entityManager->commit();
             $io->success('Processed ' . count($messages) . ' messages.');
-
         } catch (\Throwable $e) {
             $this->entityManager->rollback();
-            $io->error("Critical error in relay: " . $e->getMessage());
+            $io->error('Critical error in relay: ' . $e->getMessage());
+
             return Command::FAILURE;
         }
 
         return Command::SUCCESS;
+    }
+
+    private function processMessage(OutboxMessage $message, SymfonyStyle $io): void
+    {
+        $io->text(sprintf(
+            'Processing [%s] %s seq=%d (aggregate=%s)',
+            $message->getStatus()->value,
+            $message->getType(),
+            $message->getSequence(),
+            $message->getAggregateId(),
+        ));
+
+        try {
+            $this->bus->dispatch($message);
+            $message->markAsProcessed();
+            $this->outboxRepository->save($message);
+        } catch (\Throwable $e) {
+            $io->error(sprintf(
+                'Failed %s (aggregate=%s, retry=%d/%d): %s',
+                $message->getId(),
+                $message->getAggregateId(),
+                $message->getRetryCount() + 1,
+                $message->getMaxRetries(),
+                $e->getMessage(),
+            ));
+            $message->markAsFailed($e->getMessage());
+            $this->outboxRepository->save($message);
+        }
     }
 }

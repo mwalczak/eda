@@ -18,7 +18,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 class PublishTestEventCommand extends Command
 {
     public function __construct(
-        private OutboxRepositoryInterface $outboxRepository
+        private OutboxRepositoryInterface $outboxRepository,
     ) {
         parent::__construct();
     }
@@ -27,10 +27,14 @@ class PublishTestEventCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
 
+        $aggregateId = Uuid::uuid4()->toString();
         $event = new OutboxMessage(
             Uuid::uuid4()->toString(),
+            $aggregateId,
+            'TestAggregate',
+            1,
             'TestEvent',
-            json_encode(['message' => 'Hello from Outbox!', 'timestamp' => time()], JSON_THROW_ON_ERROR)
+            json_encode(['message' => 'Hello from Outbox!', 'timestamp' => time()], JSON_THROW_ON_ERROR),
         );
 
         $this->outboxRepository->save($event);

@@ -30,7 +30,7 @@ class InboxMiddlewareTest extends TestCase
 
     public function testNewMessageIsProcessedAndRecorded(): void
     {
-        $message = new OutboxMessage('msg-001', 'video.created', '{}');
+        $message = new OutboxMessage('msg-001', 'agg-1', 'Test', 1, 'video.created', '{}');
         $envelope = new Envelope($message, [new ReceivedStamp('kafka')]);
 
         $this->inboxRepository
@@ -61,7 +61,7 @@ class InboxMiddlewareTest extends TestCase
 
     public function testDuplicateMessageIsSkipped(): void
     {
-        $message = new OutboxMessage('msg-002', 'video.created', '{}');
+        $message = new OutboxMessage('msg-002', 'agg-1', 'Test', 1, 'video.created', '{}');
         $envelope = new Envelope($message, [new ReceivedStamp('kafka')]);
 
         $this->inboxRepository
@@ -87,7 +87,7 @@ class InboxMiddlewareTest extends TestCase
     public function testNonReceivedMessagePassesThrough(): void
     {
         // Message dispatched locally (no ReceivedStamp) should pass through
-        $message = new OutboxMessage('msg-003', 'video.created', '{}');
+        $message = new OutboxMessage('msg-003', 'agg-1', 'Test', 1, 'video.created', '{}');
         $envelope = new Envelope($message); // No ReceivedStamp
 
         $this->inboxRepository
@@ -134,7 +134,7 @@ class InboxMiddlewareTest extends TestCase
 
     public function testSameMessageProcessedTwiceIsDeduplicatedOnSecondCall(): void
     {
-        $message = new OutboxMessage('msg-004', 'video.created', '{}');
+        $message = new OutboxMessage('msg-004', 'agg-1', 'Test', 1, 'video.created', '{}');
 
         // First call: new message
         $envelope1 = new Envelope($message, [new ReceivedStamp('kafka')]);
