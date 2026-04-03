@@ -1,0 +1,44 @@
+parameters:
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: '../src/'
+        exclude:
+            - '../src/DependencyInjection/'
+            - '../src/Entity/'
+            - '../src/Kernel.php'
+            - '../src/Infrastructure/ApiPlatform/Resource/'
+            - '../src/Domain/'
+
+    # Domain services
+    App\Domain\:
+        resource: '../src/Domain/'
+        exclude:
+            - '../src/Domain/*/Entity/'
+            - '../src/Domain/*/ValueObject/'
+            - '../src/Domain/*/Exception/'
+
+    # Application services
+    App\Application\:
+        resource: '../src/Application/'
+        exclude:
+            - '../src/Application/*/DTO/'
+
+    # Bind Domain interfaces to Infrastructure implementations
+    App\Domain\Shared\Repository\OutboxRepositoryInterface:
+        class: App\Infrastructure\Persistence\Doctrine\Repository\DoctrineOutboxRepository
+
+    App\Domain\Shared\Repository\InboxRepositoryInterface:
+        class: App\Infrastructure\Persistence\Doctrine\Repository\DoctrineInboxRepository
+
+    # Health check bindings
+    App\Domain\HealthCheck\DatabaseHealthCheckInterface:
+        class: App\Infrastructure\Persistence\Doctrine\DoctrineDatabaseHealthCheck
+
+    # Command Bus bindings
+    App\Application\Shared\CommandBus:
+        class: App\Infrastructure\Messenger\MessengerCommandBus

@@ -1,0 +1,38 @@
+framework:
+    messenger:
+        failure_transport: failed
+
+        buses:
+            messenger.bus.default:
+                middleware:
+                    - App\Infrastructure\Messenger\Middleware\InboxMiddleware
+
+
+        transports:
+            # https://symfony.com/doc/current/messenger.html#transport-configuration
+            async:
+                dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
+                options:
+                    queue_name: async
+            failed: 'doctrine://default?queue_name=failed'
+            sync: 'sync://'
+            kafka:
+                dsn: '%env(KAFKA_URL)%'
+                options:
+                    topic:
+                        name: 'events'
+                    kafka_conf:
+                        'metadata.broker.list': '%env(KAFKA_BROKERS)%'
+                        'security.protocol': 'plaintext'
+
+        routing:
+            # Route your messages to the transports
+            'App\Domain\Shared\Entity\OutboxMessage': kafka
+
+when@test:
+    framework:
+        messenger:
+            transports:
+                # Use in-memory transport for testing
+                async: 'in-memory://'
+                failed: 'in-memory://'
