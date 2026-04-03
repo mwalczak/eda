@@ -1,4 +1,6 @@
 # Routes configuration
-# This file is intentionally empty - routes are defined via attributes and API Platform
-
-
+controllers:
+    resource:
+        path: ../src/Infrastructure/Http/Controller/
+        namespace: App\Infrastructure\Http\Controller
+    type: attribute

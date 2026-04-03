@@ -35,6 +35,12 @@ services:
     App\Domain\Shared\Repository\InboxRepositoryInterface:
         class: App\Infrastructure\Persistence\Doctrine\Repository\DoctrineInboxRepository
 
+    App\Domain\Order\Repository\OrderRepositoryInterface:
+        class: App\Infrastructure\Persistence\Doctrine\Repository\DoctrineOrderRepository
+
+    App\Domain\Order\Service\ExternalApiClientInterface:
+        class: App\Infrastructure\Http\Client\ExternalApiClient
+
     # Health check bindings
     App\Domain\HealthCheck\DatabaseHealthCheckInterface:
         class: App\Infrastructure\Persistence\Doctrine\DoctrineDatabaseHealthCheck
