@@ -50,7 +50,10 @@ class InboxMiddlewareTest extends TestCase
                     && $inbox->getPayload() === '{}';
             }));
 
-        $result = $this->middleware->handle($envelope, $this->createMock(StackInterface::class));
+        $stack = $this->createMock(StackInterface::class);
+        $stack->expects($this->never())->method('next');
+
+        $result = $this->middleware->handle($envelope, $stack);
 
         $this->assertSame($message, $result->getMessage());
     }
@@ -60,8 +63,15 @@ class InboxMiddlewareTest extends TestCase
         $message = new OutboxMessage('msg-001', 'agg-1', 'Test', 1, 'video.created', '{}');
         $envelope = new Envelope($message, [new ReceivedStamp('kafka')]);
 
-        $this->inboxRepository->method('exists')->willReturn(false);
-        $this->inboxRepository->method('save');
+        $this->inboxRepository
+            ->expects($this->once())
+            ->method('exists')
+            ->with('msg-001')
+            ->willReturn(false);
+
+        $this->inboxRepository
+            ->expects($this->once())
+            ->method('save');
 
         // Stack's next() should NOT be called — middleware stops here
         $stack = $this->createMock(StackInterface::class);
@@ -108,8 +118,8 @@ class InboxMiddlewareTest extends TestCase
             ->method('handle')
             ->willReturnArgument(0);
 
-        $stack = $this->createStub(StackInterface::class);
-        $stack->method('next')->willReturn($nextMiddleware);
+        $stack = $this->createMock(StackInterface::class);
+        $stack->expects($this->once())->method('next')->willReturn($nextMiddleware);
 
         $result = $this->middleware->handle($envelope, $stack);
 
@@ -132,8 +142,8 @@ class InboxMiddlewareTest extends TestCase
             ->method('handle')
             ->willReturnArgument(0);
 
-        $stack = $this->createStub(StackInterface::class);
-        $stack->method('next')->willReturn($nextMiddleware);
+        $stack = $this->createMock(StackInterface::class);
+        $stack->expects($this->once())->method('next')->willReturn($nextMiddleware);
 
         $result = $this->middleware->handle($envelope, $stack);
 
@@ -158,7 +168,9 @@ class InboxMiddlewareTest extends TestCase
 
         // First call: new message — recorded in inbox
         $envelope1 = new Envelope($message, [new ReceivedStamp('kafka')]);
-        $this->middleware->handle($envelope1, $this->createMock(StackInterface::class));
+        $stack1 = $this->createMock(StackInterface::class);
+        $stack1->expects($this->never())->method('next');
+        $this->middleware->handle($envelope1, $stack1);
 
         // Second call: duplicate — skipped
         $envelope2 = new Envelope($message, [new ReceivedStamp('kafka')]);
