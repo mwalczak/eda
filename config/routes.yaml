@@ -1,4 +1,9 @@
 # Routes configuration
-# This file is intentionally empty - routes are defined via attributes and API Platform
+# API Platform routes are auto-registered via the bundle
+# Controller routes are loaded via attributes
 
-
+app_controllers:
+    resource:
+        path: '../src/Infrastructure/Http/Controller/'
+        namespace: App\Infrastructure\Http\Controller
+    type: attribute

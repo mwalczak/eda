@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Messenger\Middleware;
 
 use App\Domain\Shared\Entity\InboxMessage;
-use App\Domain\Shared\Message\HasMessageId;
+use App\Domain\Shared\Entity\OutboxMessage;
 use App\Domain\Shared\Repository\InboxRepositoryInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Envelope;
@@ -13,6 +13,15 @@ use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
 use Symfony\Component\Messenger\Middleware\StackInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 
+/**
+ * Inbox middleware that serves dual purpose:
+ * 1. Deduplication — skips messages already recorded in the inbox
+ * 2. External delivery queue — writes the full message to inbox_messages
+ *    with aggregate ordering fields, for the external relay to pick up
+ *
+ * The middleware does NOT call downstream handlers. The external relay
+ * command reads from the inbox and sends to external APIs.
+ */
 final class InboxMiddleware implements MiddlewareInterface
 {
     public function __construct(
@@ -25,11 +34,11 @@ final class InboxMiddleware implements MiddlewareInterface
     {
         $message = $envelope->getMessage();
 
-        // Only apply inbox deduplication on the consumer side (received messages)
-        // and only for messages that carry a unique ID
+        // Only apply inbox logic on the consumer side (received messages)
+        // and only for OutboxMessage instances (which carry aggregate data)
         if (
             !$envelope->last(ReceivedStamp::class)
-            || !$message instanceof HasMessageId
+            || !$message instanceof OutboxMessage
         ) {
             return $stack->next()->handle($envelope, $stack);
         }
@@ -39,30 +48,32 @@ final class InboxMiddleware implements MiddlewareInterface
         if ($this->inboxRepository->exists($messageId)) {
             $this->logger->info('Inbox: Duplicate message skipped.', [
                 'message_id' => $messageId,
-                'message_class' => $message::class,
+                'type' => $message->getType(),
             ]);
 
-            // Return the envelope without calling $stack->next(),
-            // effectively skipping all downstream handlers
             return $envelope;
         }
 
-        // Process the message
-        $envelope = $stack->next()->handle($envelope, $stack);
-
-        // Record in inbox after successful processing
+        // Write full message to inbox for external relay to process
         $inboxMessage = new InboxMessage(
             id: $messageId,
-            occurredAt: new \DateTimeImmutable(),
+            aggregateId: $message->getAggregateId(),
+            aggregateType: $message->getAggregateType(),
+            sequence: $message->getSequence(),
+            type: $message->getType(),
+            payload: $message->getPayload(),
         );
 
         $this->inboxRepository->save($inboxMessage);
 
-        $this->logger->info('Inbox: Message processed and recorded.', [
+        $this->logger->info('Inbox: Message recorded for external delivery.', [
             'message_id' => $messageId,
-            'message_class' => $message::class,
+            'aggregate_id' => $message->getAggregateId(),
+            'sequence' => $message->getSequence(),
+            'type' => $message->getType(),
         ]);
 
+        // Do NOT call $stack->next() — external relay handles delivery
         return $envelope;
     }
 }

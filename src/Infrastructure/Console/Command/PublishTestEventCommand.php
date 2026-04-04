@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Infrastructure\Console\Command;
 
 use App\Domain\Shared\Entity\OutboxMessage;
@@ -18,7 +20,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 class PublishTestEventCommand extends Command
 {
     public function __construct(
-        private OutboxRepositoryInterface $outboxRepository
+        private readonly OutboxRepositoryInterface $outboxRepository,
     ) {
         parent::__construct();
     }
@@ -28,9 +30,12 @@ class PublishTestEventCommand extends Command
         $io = new SymfonyStyle($input, $output);
 
         $event = new OutboxMessage(
-            Uuid::uuid4()->toString(),
-            'TestEvent',
-            json_encode(['message' => 'Hello from Outbox!', 'timestamp' => time()], JSON_THROW_ON_ERROR)
+            id: Uuid::uuid4()->toString(),
+            aggregateId: 'test-' . Uuid::uuid4()->toString(),
+            aggregateType: 'Test',
+            sequence: 1,
+            type: 'TestEvent',
+            payload: json_encode(['message' => 'Hello from Outbox!', 'timestamp' => time()], JSON_THROW_ON_ERROR),
         );
 
         $this->outboxRepository->save($event);

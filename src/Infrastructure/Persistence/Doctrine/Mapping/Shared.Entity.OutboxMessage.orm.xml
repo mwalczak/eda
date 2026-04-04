@@ -9,10 +9,27 @@
             <generator strategy="NONE"/>
         </id>
 
+        <field name="aggregateId" column="aggregate_id" type="string" length="255"/>
+        <field name="aggregateType" column="aggregate_type" type="string" length="100"/>
+        <field name="sequence" type="integer"/>
         <field name="type" type="string" length="255"/>
         <field name="payload" type="text"/>
-        <field name="occurredAt" type="datetime_immutable"/>
-        <field name="processedAt" type="datetime_immutable" nullable="true"/>
+        <field name="status" type="string" length="20" enum-type="App\Domain\Shared\Entity\OutboxMessageStatus"/>
+        <field name="retryCount" column="retry_count" type="integer"/>
+        <field name="maxRetries" column="max_retries" type="integer"/>
+        <field name="nextRetryAt" column="next_retry_at" type="datetime_immutable" nullable="true"/>
+        <field name="occurredAt" column="occurred_at" type="datetime_immutable"/>
+        <field name="processedAt" column="processed_at" type="datetime_immutable" nullable="true"/>
         <field name="error" type="text" nullable="true"/>
+
+        <indexes>
+            <index name="idx_outbox_processable" columns="status,aggregate_id,sequence"/>
+            <index name="idx_outbox_retryable" columns="status,next_retry_at"/>
+            <index name="idx_outbox_aggregate" columns="aggregate_id,sequence"/>
+        </indexes>
+
+        <unique-constraints>
+            <unique-constraint columns="aggregate_id,sequence" name="uniq_outbox_aggregate_sequence"/>
+        </unique-constraints>
     </entity>
 </doctrine-mapping>
